@@ -1,21 +1,17 @@
 import { Request, Response } from "express";
-import { IResponse } from "./productController";
 import { IUser, User } from "../models/User";
+import { SendError, sendSuccess } from "../utils/responseHelper";
 import bcrypt from "bcrypt";
 import jwt, { Secret } from "jsonwebtoken"
 
 
 export const signup = async (req: Request, res: Response) => {
-  const { name, email, phone, username, password, productAdded, role } =
+  const { name, email, phone, username, password, role } =
     req.body;
 
   try {
     if (!name || !email || !phone || !username || !password || !role) {
-      return res.status(400).json({
-        success: false,
-        message: "Please fill all the fields",
-        data: null,
-      } as IResponse);
+      return SendError(res, "Please fill all the fields", "MISSING_FIELDS", 400);
     }
 
     let user: IUser | null;
@@ -23,12 +19,10 @@ export const signup = async (req: Request, res: Response) => {
     user = await User.findOne({ email });
 
     if (user) {
-      return res
-        .status(500)
-        .json({ success: false, message: "Please Login" } as IResponse);
+      return SendError(res, "Please Login", "USER_EXISTS", 500);
     }
 
-    const securePassword = await bcrypt.hash(password, 15);
+    const securePassword = await bcrypt.hash(password, 12);
 
     const newUser = await User.create({
       name,
@@ -42,17 +36,9 @@ export const signup = async (req: Request, res: Response) => {
     const userResponse = newUser.toObject();
     delete (userResponse as any).password;
 
-    return res.status(201).json({
-      success: true,
-      message: "Signup successful",
-      data: userResponse,
-    } as IResponse);
+    return sendSuccess(res, userResponse, "Signup successful", 201);
   } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-      data: null,
-    } as IResponse);
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
@@ -60,69 +46,60 @@ export const login = async (req: Request, res: Response) => {
   const { email, password, username } = req.body;
   try {
     if ((!email && !username) || !password) {
-      return res.status(500).json({
-        success: false,
-        message: "Please try with email or username",
-        data: null,
-      } as IResponse);
+      return SendError(res, "Please try with email or username", "MISSING_CREDENTIALS", 500);
     }
     let user: IUser | null;
     user = await User.findOne(email ? { email } : { username });
 
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "No user found",
-        data: null,
-      } as IResponse);
+      return SendError(res, "No user found", "USER_NOT_FOUND", 400);
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid credentials",
-        data: null,
-      } as IResponse);
+      return SendError(res, "Invalid credentials", "INVALID_CREDENTIALS", 400);
     }
 
 
     const payload = {
-      id : user._id,
+      id: user._id,
       role: user.role
     }
 
 
 
-    const token = jwt.sign(payload, process.env.JWT_SECRET as Secret,{
-      expiresIn: "1h",   
+    const token = jwt.sign(payload, process.env.JWT_SECRET as Secret, {
+      expiresIn: "1h",
     })
 
 
 
     const { password: _, ...userResponse } = user;
-    return res.status(200).cookie("token", token).json({
-      success: true,
-      message: "welcome user",
-      data: userResponse,
-    } as IResponse);
+    // res.cookie("token", token);
+    res.cookie("token", token, {
+      httpOnly: true, // this prevents Javascript access (XSS protection)
+      secure: process.env.NODE_ENV === "production" || process.env.NODE_ENV === "staging",
+      sameSite: "strict", // CSRF protrection
+      maxAge: 3600000,
+      path: "/"
+    });
+
+
+    return sendSuccess(res, userResponse, "welcome user", 200);
 
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-      data: null,
-    } as IResponse);
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
-export const logout = async(req: Request, res: Response) => {
+export const logout = async (req: Request, res: Response) => {
   try {
-    
-    return res.status(200).clearCookie("token").json({success: true, message: "logout succesful"} as IResponse);
+
+    res.clearCookie("token");
+    return sendSuccess(res, null, "logout succesful", 200);
 
 
-  } catch (error:any) {
-    res.status(500).json({success: false, message: error.message} as IResponse)
+  } catch (error: any) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 }

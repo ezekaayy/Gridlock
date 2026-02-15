@@ -2,82 +2,71 @@ import { Request, Response } from "express";
 import { Product } from "../models/Products";
 import { ROLES } from "../utils/roles";
 
-export interface IResponse {
-  success: boolean;
-  message: string;
-  data?: any;
-}
+import { ApiResponse, ErrorResponse } from "../types/response";
+import { getErrorMessage } from "../utils/errors";
+import { SendError, sendSuccess } from "../utils/responseHelper";
 
 export const getProducts = async (req: Request, res: Response) => {
   if (!req.role) {
-    return res.status(401).json({
-      success: false,
-      message: "No access granted: role not found",
-      data: req.role,
-    } as IResponse);
+    return SendError(res, "Role not found", "INTERNAL_SERVER_ERROR", 401);
   }
 
   try {
     const products = await Product.find();
     if (products.length === 0) {
-      return res
-        .status(404)
-        .json({ success: false, message: "No products found" } as IResponse);
+      return SendError(res, "No product found", "PRODUCTS_EMPTY", 404);
     }
-    res.status(200).json({
-      success: true,
-      message: "products found!",
-      data: products,
-    } as IResponse);
-  } catch (error) {
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" } as IResponse);
+
+    return sendSuccess(res, products, "products found");
+  } catch (error: unknown) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
 export const getMyProducts = async (req: Request, res: Response) => {
   try {
-    const filter = req.id ? { owner: req.id } : {}
-    const products = await Product.find(filter).populate("owner", "name email username");
-    res.status(200).json({
-      success: true,
-      message: "products found!",
-      data: products,
-    } as IResponse);
+    const filter = req.id ? { owner: req.id } : {};
+    const products = await Product.find(filter).populate(
+      "owner",
+      "name email username",
+    );
 
-  } catch (error) {
-    return res.status(500).json({ success: false, message: "Internal  server error" } as IResponse)
+    if (products.length === 0) {
+      return SendError(res, "No product found!", "PRODUCT_EMPTY", 404);
+    }
+
+    return sendSuccess(res, products, "product found!", 200);
+  } catch (error: unknown) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500)
   }
-}
+};
 
 export const addProduct = async (req: Request, res: Response) => {
   if (!req.role || !req.id) {
-    return res.status(401).json({
-      success: false,
-      message: "No access granted: role not found",
-      data: req.role,
-    } as IResponse);
+    return SendError(
+      res,
+      "No access grantes: role not found",
+      "NO_ACCESS_GRANTED",
+      404,
+    );
   }
-  // if (req.role !== ROLES.creator && req.role !== ROLES.admin) {
-  //   console.log("hello")
-  //   return res.status(401).json({ success: false, message: "No access granted!: you are not creator or admin", data: req.role } as IResponse);
-  // }
 
   if (![ROLES.creator, ROLES.admin].includes(req.role as string)) {
-    return res.status(401).json({
-      success: false,
-      message: "No access granted!: you are not creator or admin",
-      data: req.role,
-    } as IResponse);
+    return SendError(
+      res,
+      "No access grantes: you are not creator or admin",
+      "NO_ACCESS_GRANTED",
+      404,
+    );
   }
 
   if (!req.body) {
-    return res.status(400).json({
-      success: false,
-      message:
-        "Request body is missing or not parsed. Please send product data in the request body.",
-    } as IResponse);
+    return SendError(
+      res,
+      "Request body is missing or not parsed. Please send product data in the request body.",
+      "MISSING_BODY",
+      404,
+    );
   }
   const { name, publishedDate, description } = req.body;
 
@@ -88,50 +77,35 @@ export const addProduct = async (req: Request, res: Response) => {
       description,
       publishedDate,
     });
-    return res.status(201).json({
-      success: true,
-      message: "Product added",
-      data: product,
-    } as IResponse);
-  } catch (error: any) {
-    return res
-      .status(500)
-      .json({ success: false, message: error.message } as IResponse);
+    return sendSuccess(res, product, "Product added", 201);
+  } catch (error: unknown) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
 export const updateProduct = async (req: Request, res: Response) => {
   if (![ROLES.admin, ROLES.creator].includes(req.role as string)) {
-    return res.status(401).json({
-      success: false,
-      message: "No access granted!: you are not creator or admin",
-      data: req.role,
-    } as IResponse);
+    return SendError(
+      res,
+      "no Acces granted!, you are not creator or admin",
+      "NO_ACCESS_GRANTED",
+      401,
+    );
   }
 
   const { id } = req.params;
   const product = await Product.findById(id);
 
   if (!product) {
-    return res.status(404).json({
-      success: false,
-      message: "No product found!",
-      data: null,
-    } as IResponse);
+    return SendError(res, "No Product found!", "PRODUCT_EMPTY", 404);
   }
 
   if (product.owner.toString() !== req.id) {
-    return res.status(401).json({
-      success: false,
-      message: "No access granted!: you are not creator or admin",
-      data: req.role,
-    } as IResponse);
+    return SendError(res, "No access granted!", "NO_ACCESS_GRANTED", 401);
   }
 
   const { name, description } = req.body;
   try {
-
-
     const product = await Product.findByIdAndUpdate(
       id,
       {
@@ -143,46 +117,42 @@ export const updateProduct = async (req: Request, res: Response) => {
     );
 
     if (!product) {
-      return res
-        .status(404)
-        .json({ success: false, message: "No book found!" } as IResponse);
+      return SendError(res, "No Product found!", "PRODUCT_EMPTY", 401);
     }
 
-    return res.status(201).json({
-      success: true,
-      message: "Update Success",
-      data: product,
-    } as IResponse);
-  } catch (error: any) {
-    return res
-      .status(500)
-      .json({ success: false, message: error.message } as IResponse);
+    return sendSuccess(res, product, "Product Updated", 201);
+  } catch (error: unknown) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
 export const deleteProduct = async (req: Request, res: Response) => {
+  if (![ROLES.admin, ROLES.creator].includes(req.role as string)) {
+    return SendError(
+      res, "No access granted: you are not creator or admin",
+      "NO_ACCESS_GRANTED",
+      401,
+    );
+  }
   const { id } = req.params;
   if (!id) {
-    return res
-      .status(400)
-      .json({ success: false, message: "Missing id params!" } as IResponse);
+    return SendError(res, "Missing ID parameter", "MISSING_ID", 400);
   }
+
+  const product = await Product.findById(id);
+  if (!product) {
+    return SendError(res, "No product found", "PRODUCT_EMPTY", 404);
+  }
+
+  // ownership check
+  if (product?.owner.toString() !== req.id) {
+    return SendError(res, "No access granted", "NO_ACCESS_GRANTED", 401)
+  };
 
   try {
     const product = await Product.findByIdAndDelete(id);
-    if (!product) {
-      return res
-        .status(404)
-        .json({ success: false, message: "No book founs" } as IResponse);
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: "Book deleted successfully",
-    } as IResponse);
-  } catch (error: any) {
-    return res
-      .status(500)
-      .json({ success: false, message: error.message } as IResponse);
+    return sendSuccess(res, null, "Product Deleted Successfully", 200);
+  } catch (error: unknown) {
+    return SendError(res, error, "INTERNAL_SERVER_ERROR", 500);
   }
 };

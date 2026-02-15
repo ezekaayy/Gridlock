@@ -7,7 +7,6 @@ interface IProduct {
     description: string,
     editedAt: Date,
     createdAt: Date,
-    updatedAt: Date,
 }
 
 const productSchema = new Schema<IProduct>({

@@ -2,36 +2,121 @@ import express, { Express, Request, Response } from "express";
 
 import { config } from "dotenv";
 
-import cors from "cors"
+import cors, { CorsOptions } from "cors";
 import { connectDb } from "./utils/db";
 import ProductRouter from "./routes/productRoute";
 import routes from "./routes";
+import helmet from "helmet";
+
+// Load env variavles
+config();
 
 const app: Express = express();
-
-config();
 const port = process.env.PORT || 3000;
+const isDevelopment = process.env.NODE_ENV !== "production";
 
-// db connect  
-connectDb(); 
+// security middlewares
 
-// Middlewares
-app.use(cors({
-    origin: process.env.HOST_URL || "*"
-}));
+// helmet setup
+app.use(
+  helmet({
+    contentSecurityPolicy: isDevelopment
+      ? false
+      : {
+          directives: {
+            defaultSrc: ["'self'"], // only lead things like images, scripts, etc from my own domain.
+            scriptSrc: ["'self'"], /// only run javascript files hosted on my server. no external sripts allowed.
+            styleSrc: ["'self'", "'unsafe-inline"], // allows your owb css files, but also allows inline styles writen diretylt in html tags.
+            imgSrc: ["'self'", "data:", "https:"], // Allows images form your site, data urls like base64 strimgs and any other sites using html
+            fontSrc: ["'self'"],
+            objectSrc: ["'none'"], //Blocks old pluglins like flash
+            frameSrc: ["'none'"], // prevents your site from loading in other website inside an <iframe>
+            upgradeInsecureRequests: isDevelopment ? [] : [],
+          },
+        },
+    crossOriginEmbedderPolicy: false,
+    hsts: isDevelopment
+      ? false
+      : {
+          maxAge: 31536000,
+          includeSubDomains: true,
+          preload: true,
+        },
+    frameguard: { action: "sameorigin" },
+    noSniff: true,
+    xssFilter: true,
+    hidePoweredBy: true,
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  }),
+);
 
-app.use(express.json());
+// CORS setup
+const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(",") || [];
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests without origin (Postman, mobile apps, curl)
+      if (!origin) return callback(null, true);
 
-// app.use("/api/porducts", ProductRouter)
+      // In development, allow all origins
+      if (isDevelopment) return callback(null, true);
 
-app.use("/api", routes)
+      // In production, check allowed list
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
 
+      console.log(`🚫 CORS blocked origin: ${origin}`);
+      return callback(new Error("Not allowed by CORS"), false);
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true, // Required for cookies
+    optionsSuccessStatus: 200,
+    maxAge: 86400, // Cache preflight for 24 hours
+  }),
+);
 
+// other middleware
+app.use(express.json({ limit: "10kb" }));
 
+// Routes
+app.use("/api", routes);
 app.get("/", (req: Request, res: Response) => {
-    res.json({success:true, message: "welcome"})
+  res.json({
+    success: true,
+    message: "Welcome to Gridlock API",
+    environment: process.env.NODE_ENV || "developmment",
+  });
 });
 
-app.listen(port, () => {
-  console.log(`SERVER IS UP AT THE PORT ${port}`);
+app.get("/health", (req: Request, res: Response) => {
+  res.json({
+    success: true,
+    status: "healty",
+    timestamp: new Date().toISOString(),
+  });
 });
+
+// start the server
+const startServer = async () => {
+  try {
+    await connectDb();
+    app.listen(port, () => {
+      console.log(`
+        ╔════════════════════════════════════════╗
+        ║       GRIDLOCK SERVER RUNNING.         ║
+        ╠════════════════════════════════════════╣
+        ║  Port: ${String(port).padEnd(32)}║
+        ║  Environment: ${(process.env.NODE_ENV || "development").padEnd(25)}║
+        ║  CORS: ${(isDevelopment? "Open (Development)" : "Restricted(Production)").padEnd(32)}║
+        ╚════════════════════════════════════════╝
+        `);
+    });
+  } catch (error) {
+    console.log("Failed to start server: ", error);
+    process.exit(1);
+  }
+};
+
+startServer();

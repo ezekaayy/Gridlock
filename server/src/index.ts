@@ -66,7 +66,7 @@ app.use(
         return callback(null, true);
       }
 
-      console.log(`🚫 CORS blocked origin: ${origin}`);
+      console.log(`CORS blocked origin: ${origin}`);
       return callback(new Error("Not allowed by CORS"), false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
